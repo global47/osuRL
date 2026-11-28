@@ -1,0 +1,265 @@
+{
+  "models": {
+    "slider_demo": "../bladee_slider_demo_v1/model.zip",
+    "path_tracking": "model.zip"
+  },
+  "scoring": "Deterministic at 60 Hz, unrestricted initial cursor, standard scoring. A slider needs a valid head and held, on-path tracking for at least 90% of its duration.",
+  "maps": "Each fixed map is repeated with three starting cursors. Counts below are totals across episodes.",
+  "scenarios": {
+    "bladee": {
+      "first_seed": 20000,
+      "last_seed": 20002,
+      "episodes": 3,
+      "slider_demo": {
+        "by_type": {
+          "circle": {
+            "hits": 237,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "slider": {
+            "hits": 174,
+            "misses": 99,
+            "hit_rate": 0.6373626373626373
+          },
+          "spinner": {
+            "hits": 0,
+            "misses": 0,
+            "hit_rate": null
+          }
+        },
+        "heads_hit": 267,
+        "tracked_fraction": 0.671466,
+        "bad_clicks": 63,
+        "accuracy": 0.805882
+      },
+      "path_tracking": {
+        "by_type": {
+          "circle": {
+            "hits": 237,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "slider": {
+            "hits": 273,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "spinner": {
+            "hits": 0,
+            "misses": 0,
+            "hit_rate": null
+          }
+        },
+        "heads_hit": 273,
+        "tracked_fraction": 0.996016,
+        "bad_clicks": 0,
+        "accuracy": 1.0
+      }
+    },
+    "funkist": {
+      "first_seed": 20000,
+      "last_seed": 20002,
+      "episodes": 3,
+      "slider_demo": {
+        "by_type": {
+          "circle": {
+            "hits": 126,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "slider": {
+            "hits": 102,
+            "misses": 87,
+            "hit_rate": 0.5396825396825397
+          },
+          "spinner": {
+            "hits": 0,
+            "misses": 3,
+            "hit_rate": 0.0
+          }
+        },
+        "heads_hit": 177,
+        "tracked_fraction": 0.681992,
+        "bad_clicks": 33,
+        "accuracy": 0.716981
+      },
+      "path_tracking": {
+        "by_type": {
+          "circle": {
+            "hits": 126,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "slider": {
+            "hits": 189,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "spinner": {
+            "hits": 0,
+            "misses": 3,
+            "hit_rate": 0.0
+          }
+        },
+        "heads_hit": 189,
+        "tracked_fraction": 1.0,
+        "bad_clicks": 0,
+        "accuracy": 0.990566
+      }
+    },
+    "transfer": {
+      "first_seed": 20000,
+      "last_seed": 20002,
+      "episodes": 3,
+      "slider_demo": {
+        "by_type": {
+          "circle": {
+            "hits": 21,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "slider": {
+            "hits": 15,
+            "misses": 12,
+            "hit_rate": 0.5555555555555556
+          },
+          "spinner": {
+            "hits": 0,
+            "misses": 0,
+            "hit_rate": null
+          }
+        },
+        "heads_hit": 24,
+        "tracked_fraction": 0.505002,
+        "bad_clicks": 7,
+        "accuracy": 0.75
+      },
+      "path_tracking": {
+        "by_type": {
+          "circle": {
+            "hits": 21,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "slider": {
+            "hits": 27,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "spinner": {
+            "hits": 0,
+            "misses": 0,
+            "hit_rate": null
+          }
+        },
+        "heads_hit": 27,
+        "tracked_fraction": 1.0,
+        "bad_clicks": 0,
+        "accuracy": 1.0
+      }
+    },
+    "straight": {
+      "first_seed": 10000,
+      "last_seed": 10099,
+      "episodes": 100,
+      "slider_demo": {
+        "by_type": {
+          "circle": {
+            "hits": 32,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "slider": {
+            "hits": 59,
+            "misses": 9,
+            "hit_rate": 0.8676470588235294
+          },
+          "spinner": {
+            "hits": 0,
+            "misses": 0,
+            "hit_rate": null
+          }
+        },
+        "heads_hit": 68,
+        "tracked_fraction": 0.959107,
+        "bad_clicks": 7,
+        "accuracy": 0.91
+      },
+      "path_tracking": {
+        "by_type": {
+          "circle": {
+            "hits": 32,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "slider": {
+            "hits": 68,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "spinner": {
+            "hits": 0,
+            "misses": 0,
+            "hit_rate": null
+          }
+        },
+        "heads_hit": 68,
+        "tracked_fraction": 1.0,
+        "bad_clicks": 0,
+        "accuracy": 1.0
+      }
+    },
+    "paths": {
+      "first_seed": 31400,
+      "last_seed": 31499,
+      "episodes": 100,
+      "slider_demo": {
+        "by_type": {
+          "circle": {
+            "hits": 83,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "slider": {
+            "hits": 68,
+            "misses": 149,
+            "hit_rate": 0.31336405529953915
+          },
+          "spinner": {
+            "hits": 0,
+            "misses": 0,
+            "hit_rate": null
+          }
+        },
+        "heads_hit": 132,
+        "tracked_fraction": 0.255784,
+        "bad_clicks": 190,
+        "accuracy": 0.501111
+      },
+      "path_tracking": {
+        "by_type": {
+          "circle": {
+            "hits": 83,
+            "misses": 0,
+            "hit_rate": 1.0
+          },
+          "slider": {
+            "hits": 214,
+            "misses": 3,
+            "hit_rate": 0.9861751152073732
+          },
+          "spinner": {
+            "hits": 0,
+            "misses": 0,
+            "hit_rate": null
+          }
+        },
+        "heads_hit": 217,
+        "tracked_fraction": 0.991444,
+        "bad_clicks": 0,
+        "accuracy": 0.987778
+      }
+    }
+  }
+}

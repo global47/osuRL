@@ -6,14 +6,15 @@ import numpy as np
 import pygame
 
 from beatmapParser import HitObject, load_hit_circles, load_hit_objects, load_difficulty, BeatmapDifficulty
+from sliderPath import SliderPath
 
 
 class osuAimEnv(gym.Env):
-    """osu!-style simulation. Default circles-v1 preserves the existing interface."""
+    # osu!-style simulation. Default circles-v1 preserves the existing interface.
 
     metadata = {"render_modes": ["human"], "render_fps": 60}
 
-    def __init__(self, render_mode=None, beatmap_path=None, num_targets=10, start_on_target=False, bad_click_penalty=1.0, sim_hz=60, object_mode="circles"):
+    def __init__(self, render_mode=None, beatmap_path=None, num_targets=10, start_on_target=False, bad_click_penalty=1.0, sim_hz=60, object_mode="circles", slider_practice=False, practice_profile="straight"):
         super().__init__()
 
         if render_mode not in (None, "human"):
@@ -22,6 +23,12 @@ class osuAimEnv(gym.Env):
         if object_mode not in ("circles", "mixed"):
             raise ValueError("object_mode must be circles or mixed")
         self.object_mode = object_mode
+        if slider_practice and (beatmap_path is not None or object_mode != "mixed"):
+            raise ValueError("Slider practice requires synthetic mixed mode")
+        self.slider_practice = slider_practice
+        if practice_profile not in ("straight", "paths") or (practice_profile == "paths" and not slider_practice):
+            raise ValueError("The paths profile requires slider practice")
+        self.practice_profile = practice_profile
         self.interface_version = "mixed-v3" if object_mode == "mixed" else "circles-v1"
         self.beatmap_path = beatmap_path
 
@@ -149,6 +156,8 @@ class osuAimEnv(gym.Env):
             loader = load_hit_objects if self.object_mode == "mixed" else load_hit_circles
             source_objects = loader(self.beatmap_path)
             self.hit_objects = self._normalize_times(source_objects)
+        elif self.slider_practice:
+            self.hit_objects = self._tracking_sequence() if self.practice_profile == "paths" else [self._practice_object()]
         else:
             self.hit_objects = self._generate_mixed_targets() if self.object_mode == "mixed" else self._generate_targets()
         if len(self.hit_objects) == 0:
@@ -250,6 +259,8 @@ class osuAimEnv(gym.Env):
         judgements = []
         if judgement is not None:
             judgements.append({"index": self.current_target_i, "kind": current_object.kind, "judgement": judgement})
+            if current_object.kind == "slider":
+                judgements[-1].update(self._slider_diagnostics(current_object))
             success = judgement > 0
             self.hits += int(success)
             self.misses += int(not success)
@@ -267,6 +278,8 @@ class osuAimEnv(gym.Env):
             if self.current_time <= deadline:
                 break
             judgements.append({"index": self.current_target_i, "kind": obj.kind, "judgement": 0})
+            if obj.kind == "slider":
+                judgements[-1].update(self._slider_diagnostics(obj))
             self.misses += 1
             self.object_metrics[obj.kind]["misses"] += 1
             self.judgement_counts[0] += 1
@@ -413,7 +426,17 @@ class osuAimEnv(gym.Env):
     def _reset_object_state(self):
         self.head_hit = False
         self.tracked_ms = 0.0
+        self.held_ms = 0.0
+        self.on_path_ms = 0.0
+        self.held_on_path_ms = 0.0
+        self.head_window_presses = 0
         self.rotation = 0.0
+
+    def _slider_diagnostics(self, obj):
+        return dict(start_ms=obj.time, duration_ms=obj.duration, head_hit=bool(self.head_hit),
+                    head_window_presses=self.head_window_presses, held_ms=self.held_ms,
+                    on_path_ms=self.on_path_ms, held_on_path_ms=self.held_on_path_ms,
+                    tracked_ms=self.tracked_ms)
 
     def _progress(self, obj):
         return float(np.clip((self.current_time - obj.time) / obj.duration, 0, 1)) if obj.duration else 0.0
@@ -429,6 +452,58 @@ class osuAimEnv(gym.Env):
             deadline = previous.end_time + (self.hit_window_50 if previous.kind == "circle" else 0)
             if current.time <= deadline:
                 raise ValueError("Overlapping object lifetimes are unsupported in mixed mode")
+
+    def _practice_object(self):
+        x, y = self.np_random.uniform([80, 80], [432, 304])
+        start_ms = self.np_random.uniform(350, 700)
+        if self.np_random.random() < 0.30:
+            return HitObject(x, y, start_ms, 1)
+        angle = self.np_random.uniform(0, 2 * np.pi)
+        length = self.np_random.uniform(25, 80)
+        endpoint = (x + length * np.cos(angle), y + length * np.sin(angle))
+        duration = self.np_random.uniform(350, 800)
+        return HitObject(x, y, start_ms, 2, duration, endpoint)
+
+    def _tracking_sequence(self):
+        rng = self.np_random
+        objects = []
+        start = rng.uniform(400, 750)
+        for _ in range(self.synth_num_targets):
+            if rng.random() < 0.25:
+                x, y = rng.uniform([20, 20], [self.width - 20, self.height - 20])
+                obj = HitObject(x, y, start, 1)
+            else:
+                obj = self._tracking_slider(start)
+            if objects:
+                previous = objects[-1]
+                dx, dy = np.subtract(previous.position_at(previous.end_time), (obj.x, obj.y))
+                travel_ms = max(abs(dx), abs(dy)) * 1000 / self.cursor_speed
+                # Allow enough time to release, move to the next head and press.
+                gap = max(self.hit_window_50, travel_ms) + rng.uniform(30, 350)
+                obj = replace(obj, time=previous.end_time + gap)
+            objects.append(obj)
+        return objects
+
+    def _tracking_slider(self, start):
+        rng = self.np_random
+        curve = rng.choice(["L", "P", "B", "C"])
+        bend = rng.uniform(0.25, 0.85) * rng.choice([-1, 1])
+        controls = {"L": [(0, 0), (1, 0)],
+                    "P": [(0, 0), (0.5, bend), (1, 0)],
+                    "B": [(0, 0), (0.2, bend), (0.8, -bend), (1, 0)],
+                    "C": [(0, 0), (0.3, bend), (0.7, -bend / 2), (1, 0)]}
+        length = rng.uniform(40, 300)
+        angle = rng.uniform(0, 2 * np.pi)
+        c, s = np.cos(angle), np.sin(angle)
+        points = length * np.asarray(controls[curve]) @ np.array([[c, s], [-s, c]])
+        path = SliderPath.build(curve, points, length)
+        # Translate the sampled curve as a whole so every point is playable.
+        points = np.asarray(path.points)
+        shift = rng.uniform(8 - points.min(axis=0), [self.width - 8, self.height - 8] - points.max(axis=0))
+        path = SliderPath(tuple(map(tuple, points + shift)), path.distances)
+        spans = int(rng.choice([1, 2, 3], p=[0.65, 0.25, 0.10]))
+        speed = rng.uniform(60, 180) if rng.random() < 0.15 else rng.uniform(180, 460)
+        return HitObject(*path.points[0], start, 2, 1000 * spans * length / speed, spans=spans, path=path)
 
     def _generate_mixed_targets(self):
         objects = []
@@ -454,6 +529,14 @@ class osuAimEnv(gym.Env):
             head_distance = np.hypot(self.cursor[0] - obj.x, self.cursor[1] - obj.y)
             valid = pressed and not self.head_hit and head_distance <= self.hit_radius and timing is not None and self.current_time <= obj.end_time
             self.head_hit = self.head_hit or valid
+            if pressed and timing is not None and self.current_time <= obj.end_time:
+                self.head_window_presses += 1
+            if self.button_held:
+                self.held_ms += overlap
+            if inside:
+                self.on_path_ms += overlap
+                if self.button_held:
+                    self.held_on_path_ms += overlap
             if self.head_hit and self.button_held and inside:
                 self.tracked_ms += overlap
             if self.current_time >= obj.end_time:

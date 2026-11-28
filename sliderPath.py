@@ -55,7 +55,7 @@ class SliderPath:
         return cls(tuple(points), tuple(distances))
 
     def position_at(self, progress):
-        """Position at a clamped fraction of total travelled distance."""
+        # Position at a clamped fraction of total travelled distance.
         if not isfinite(progress):
             raise ValueError("Path progress must be finite")
         if progress <= 0:

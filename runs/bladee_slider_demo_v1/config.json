@@ -1,0 +1,22 @@
+{
+  "resume": "../bladee_transfer_v1/model.zip",
+  "slider_practice": true,
+  "demo_episodes": 256,
+  "mode": "mixed",
+  "beatmap": null,
+  "num_targets": 1,
+  "sim_hz": 60,
+  "timesteps": 65536,
+  "n_steps": 512,
+  "batch_size": 64,
+  "seed": 42,
+  "eval_seed": 10000,
+  "eval_episodes": 100,
+  "start_distance": 45,
+  "bad_click_penalty": 0.1,
+  "output": ".",
+  "path_base": "config_directory",
+  "interface_version": "mixed-v3",
+  "evaluation_start": "unrestricted; independent scenario seeds, no nearby-start wrapper",
+  "starting_timesteps": 1001472
+}

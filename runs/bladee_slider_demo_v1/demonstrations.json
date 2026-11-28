@@ -1,0 +1,10 @@
+{
+  "episodes": 256,
+  "supervised_updates": 1200,
+  "observations_by_phase": {
+    "approach": 4882,
+    "circle": 2314,
+    "head_press": 165,
+    "tracking": 6496
+  }
+}

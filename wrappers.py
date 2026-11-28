@@ -56,3 +56,24 @@ class NearbyStart(gym.Wrapper):
             reset_options.update(options)
 
         return self.env.reset(seed=seed, options=reset_options)
+
+
+class SliderPracticeReward(gym.Wrapper):
+    # Award one training point for the first valid press and up to two for tracking.
+
+    def step(self, action):
+        base = self.env.unwrapped
+        obj = base.current_object
+        had_head = base.head_hit
+        previous_ms = base.tracked_ms
+        obs, reward, done, truncated, info = self.env.step(action)
+        if obj.kind == "slider":
+            # On the tail step the base environment has already advanced.
+            if info["judgements"]:
+                event = info["judgements"][0]
+                has_head, tracked_ms = event["head_hit"], event["tracked_ms"]
+            else:
+                has_head, tracked_ms = base.head_hit, base.tracked_ms
+            reward += float(has_head and not had_head)
+            reward += 2 * (tracked_ms - previous_ms) / obj.duration
+        return obs, reward, done, truncated, info

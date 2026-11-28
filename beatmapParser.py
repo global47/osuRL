@@ -100,7 +100,7 @@ def load_difficulty(filepath):
 
 
 def load_hit_circles(filepath):
-    """Read circle objects in file order, preserving their original timestamps."""
+    # Read circle objects in file order, preserving their original timestamps.
 
     hit_objects = []
     in_hit_objects = False
