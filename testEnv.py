@@ -1,10 +1,10 @@
 #Run a simple aiming policy for visual debugging.
 
 import argparse
-from pathlib import Path
 
 import numpy as np
 
+from configPaths import DEFAULT_BEATMAP, resolve_beatmap_path
 from osuEnv import osuAimEnv
 from policies import scripted_action
 
@@ -32,10 +32,9 @@ def main():
     parser.add_argument(
         "beatmap",
         nargs="?",
-        type=Path,
-        default=Path(__file__).with_name(
-            "FUNKIST - Snow fairy (TV Size) (Yumerios) [Easy].osu"
-        ),
+        type=resolve_beatmap_path,
+        default=DEFAULT_BEATMAP,
+        help="Path to an .osu file or a filename in beatmaps/",
     )
     parser.add_argument("--mixed", action="store_true", help="Use mixed-v3; requires a supported map or --synthetic")
     parser.add_argument("--synthetic", action="store_true")

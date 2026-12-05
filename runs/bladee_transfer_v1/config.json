@@ -1,6 +1,6 @@
 {
   "mode": "mixed",
-  "beatmap": "../../Bladee - Hero of my story 3style3 (Vanchanical) [Normal].osu",
+  "beatmap": "../../beatmaps/Bladee - Hero of my story 3style3 (Vanchanical) [Normal].osu",
   "num_targets": 1,
   "sim_hz": 60,
   "timesteps": 1000000,

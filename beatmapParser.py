@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from math import hypot, isfinite
 from pathlib import Path
 
+from configPaths import DEFAULT_BEATMAP, resolve_beatmap_path
 from sliderPath import SliderPath
 
 
@@ -156,7 +157,6 @@ def _sections(filepath):
 def load_hit_objects(filepath):
     #Standard-mode subset: circles, L/P/B/C sliders, spinners.
     #Unknown curves, out-of-playfield heads and malformed data raise errors.
-    #Lifetimes are validated by the environment using its circle timing window.
     sections = _sections(filepath)
     general = dict(tuple(part.strip() for part in line.split(":", 1)) for line in sections.get("[General]", []) if ":" in line)
     if int(general.get("Mode", "0")) != 0:
@@ -226,10 +226,9 @@ def main():
     parser.add_argument(
         "osuFile",
         nargs="?",
-        default=Path(__file__).with_name(
-            "FUNKIST - Snow fairy (TV Size) (Yumerios) [Easy].osu"
-        ),
-        help="Path to an .osu file",
+        type=resolve_beatmap_path,
+        default=DEFAULT_BEATMAP,
+        help="Path to an .osu file or a filename in beatmaps/",
     )
 
     parser.add_argument("--mixed", action="store_true", help="Inspect the strict mixed-object subset")

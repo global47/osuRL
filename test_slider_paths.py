@@ -6,13 +6,14 @@ import numpy as np
 import pytest
 
 from beatmapParser import HitObject, load_hit_objects
+from configPaths import DEFAULT_BEATMAP
 from evaluate import evaluate
 from osuEnv import osuAimEnv
 from policies import scripted_action
 from sliderPath import SliderPath
 
 ROOT = Path(__file__).parent
-MAP = ROOT / 'FUNKIST - Snow fairy (TV Size) (Yumerios) [Easy].osu'
+MAP = DEFAULT_BEATMAP
 CURVES = ROOT / 'fixtures/curves.osu'
 
 

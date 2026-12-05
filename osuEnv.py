@@ -1,4 +1,5 @@
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from operator import attrgetter
 
 import gymnasium as gym
 from gymnasium import spaces
@@ -9,10 +10,36 @@ from beatmapParser import HitObject, load_hit_circles, load_hit_objects, load_di
 from sliderPath import SliderPath
 
 
+@dataclass
+class ObjectState:
+    head_hit: bool = False
+    tracked_ms: float = 0.0
+    held_ms: float = 0.0
+    on_path_ms: float = 0.0
+    held_on_path_ms: float = 0.0
+    head_window_presses: int = 0
+    rotation: float = 0.0
+
+    def slider_diagnostics(self, obj):
+        return dict(start_ms=obj.time, duration_ms=obj.duration, head_hit=self.head_hit,
+                    head_window_presses=self.head_window_presses, held_ms=self.held_ms,
+                    on_path_ms=self.on_path_ms, held_on_path_ms=self.held_on_path_ms,
+                    tracked_ms=self.tracked_ms)
+
+
 class osuAimEnv(gym.Env):
     # osu!-style simulation. Default circles-v1 preserves the existing interface.
 
     metadata = {"render_modes": ["human"], "render_fps": 60}
+
+    # Existing policies read these measurements for the object in their observation.
+    head_hit = property(attrgetter("current_state.head_hit"))
+    tracked_ms = property(attrgetter("current_state.tracked_ms"))
+    held_ms = property(attrgetter("current_state.held_ms"))
+    on_path_ms = property(attrgetter("current_state.on_path_ms"))
+    held_on_path_ms = property(attrgetter("current_state.held_on_path_ms"))
+    head_window_presses = property(attrgetter("current_state.head_window_presses"))
+    rotation = property(attrgetter("current_state.rotation"))
 
     def __init__(self, render_mode=None, beatmap_path=None, num_targets=10, start_on_target=False, bad_click_penalty=1.0, sim_hz=60, object_mode="circles", slider_practice=False, practice_profile="straight"):
         super().__init__()
@@ -67,6 +94,9 @@ class osuAimEnv(gym.Env):
         self.synth_num_targets = num_targets
         self.num_targets = num_targets
         self.current_target_i = 0
+        self.current_state = ObjectState()
+        self._active = {}
+        self._next_index = 0
         self.target_interval = 800.0
 
         self.max_jump_distance = 300.0
@@ -143,7 +173,9 @@ class osuAimEnv(gym.Env):
         self.bad_clicks = 0
         self.judgement_counts = {300: 0, 100: 0, 50: 0, 0: 0}
         self.object_metrics = {kind: {"hits": 0, "misses": 0} for kind in ("circle", "slider", "spinner")}
-        self._reset_object_state()
+        self.current_state = ObjectState()
+        self._active = {0: self.current_state}
+        self._next_index = 1
 
         self.cursor = np.array(
             [
@@ -163,7 +195,7 @@ class osuAimEnv(gym.Env):
         if len(self.hit_objects) == 0:
             raise ValueError("Beatmap contains no hit circles or supported objects.")
         if self.object_mode == "mixed":
-            self._validate_lifetimes()
+            self._validate_paths()
         self.num_targets = len(self.hit_objects)
 
         if self.start_on_target:
@@ -220,8 +252,7 @@ class osuAimEnv(gym.Env):
         return observation, info
 
     def step(self, action):
-        current_object = self.current_object
-        if current_object is None:
+        if self.current_object is None:
             raise RuntimeError("Call reset() before stepping a new episode.")
 
         action = np.asarray(action, dtype=np.float32)
@@ -239,54 +270,65 @@ class osuAimEnv(gym.Env):
             [self.width, self.height],
         ).astype(np.float32)
 
-        observation = self._get_obs()
-        inside_circle = observation[2] <= self.hit_radius     
-
-        timing_error = self.current_time - current_object.time
-        timing_judgement = self._judge_timing(timing_error)
-
         button_held = bool(action[2] > 0.5)
         pressed = button_held and not self.button_held
         self.button_held = button_held
 
-        judgement, valid_press = self._process_object(
-            current_object, pressed, inside_circle, timing_judgement,
-            previous_cursor, previously_held, previous_time)
-        reward = 0.0
-        if pressed and not valid_press:
-            self.bad_clicks += 1
-            reward -= self.bad_click_penalty
+        first_new_index = self._next_index
+        while self._next_index < len(self.hit_objects):
+            obj = self.hit_objects[self._next_index]
+            if obj.time - self.hit_window_50 > self.current_time:
+                break
+            # The circles-v1 interface plays in order and only advances extra
+            # circles in one step when their late windows have already closed.
+            if self.object_mode == "circles" and self.current_time <= obj.time + self.hit_window_50:
+                break
+            self._active[self._next_index] = ObjectState()
+            self._next_index += 1
+
         judgements = []
-        if judgement is not None:
-            judgements.append({"index": self.current_target_i, "kind": current_object.kind, "judgement": judgement})
-            if current_object.kind == "slider":
-                judgements[-1].update(self._slider_diagnostics(current_object))
+        press_available = pressed
+        valid_press = False
+        reward = 0.0
+        slider_heads_hit = 0
+        slider_tracking_gain = 0.0
+        # Insertion order is beatmap order, including ties. A fresh press can
+        # hit one head, while every active hold samples the same cursor and button.
+        for index, state in self._active.items():
+            obj = self.hit_objects[index]
+            if index >= first_new_index and obj.kind != "circle" and obj.end_time <= self.current_time:
+                # A coarse step skipped this entire hold before it became active.
+                judgement = 0
+            else:
+                had_head, tracked_before = state.head_hit, state.tracked_ms
+                judgement, accepted = self._process_object(
+                    obj, state, press_available, previous_cursor, previously_held, previous_time)
+                if accepted:
+                    valid_press = True
+                    if obj.kind != "spinner":
+                        press_available = False
+                if obj.kind == "slider":
+                    slider_heads_hit += int(state.head_hit and not had_head)
+                    slider_tracking_gain += (state.tracked_ms - tracked_before) / obj.duration
+            if judgement is None:
+                continue
+            event = {"index": index, "kind": obj.kind, "judgement": judgement}
+            if obj.kind == "slider":
+                event.update(state.slider_diagnostics(obj))
+            judgements.append(event)
             success = judgement > 0
             self.hits += int(success)
             self.misses += int(not success)
-            self.object_metrics[current_object.kind]["hits" if success else "misses"] += 1
+            self.object_metrics[obj.kind]["hits" if success else "misses"] += 1
             self.judgement_counts[judgement] += 1
             reward += judgement / 300.0 if success else -1.0
-            self.current_target_i += 1
-            self._reset_object_state()
 
-        # A large time step can skip several lifetimes. Resolve all overdue
-        # queued objects now; never award retroactive tracking or rotation.
-        while self.current_object is not None:
-            obj = self.current_object
-            deadline = obj.end_time + (self.hit_window_50 if obj.kind == "circle" else 0)
-            if self.current_time <= deadline:
-                break
-            judgements.append({"index": self.current_target_i, "kind": obj.kind, "judgement": 0})
-            if obj.kind == "slider":
-                judgements[-1].update(self._slider_diagnostics(obj))
-            self.misses += 1
-            self.object_metrics[obj.kind]["misses"] += 1
-            self.judgement_counts[0] += 1
-            reward -= 1
-            self.current_target_i += 1
-            self._reset_object_state()
-
+        if pressed and not valid_press:
+            self.bad_clicks += 1
+            reward -= self.bad_click_penalty
+        for event in judgements:
+            del self._active[event["index"]]
+        self._select_target()
         terminated = self.current_object is None
 
         observation = self._get_obs()
@@ -297,8 +339,10 @@ class osuAimEnv(gym.Env):
             "hits": self.hits,
             "misses": self.misses,
             "bad_clicks": self.bad_clicks,
-            "judgement": judgement,
+            "judgement": judgements[0]["judgement"] if judgements else None,
             "judgements": judgements,
+            "slider_heads_hit": slider_heads_hit,
+            "slider_tracking_gain": slider_tracking_gain,
             "judgement_counts": self.judgement_counts.copy(),
             "object_metrics": {key: value.copy() for key, value in self.object_metrics.items()},
             "interface_version": self.interface_version
@@ -355,17 +399,18 @@ class osuAimEnv(gym.Env):
                 return
         # background
         self.window.fill((20, 20, 20))
-        if current_object is not None:
-            target_pos = tuple(int(v) for v in current_object.position_at(self.current_time))
-            if current_object.kind == "slider":
+        # Draw the observed target last so it remains visible over other active objects.
+        for index in sorted(self._active, key=lambda i: i == self.current_target_i):
+            obj = self.hit_objects[index]
+            focused = index == self.current_target_i
+            target_pos = tuple(int(v) for v in obj.position_at(self.current_time))
+            if obj.kind == "slider":
                 pygame.draw.lines(self.window, (70, 90, 120), False,
-                                  current_object.path.points, 8)
-            elif current_object.kind == "spinner":
+                                  obj.path.points, 8)
+            elif obj.kind == "spinner":
                 pygame.draw.circle(self.window, (70, 90, 120), target_pos, 80, 3)
-            # draw target
-            pygame.draw.circle(
-                self.window, (200, 100, 150), target_pos, self.hit_radius
-            )
+            color = (200, 100, 150) if focused else (135, 150, 175)
+            pygame.draw.circle(self.window, color, target_pos, self.hit_radius, 0 if focused else 2)
         # draw cursor
         pygame.draw.circle(self.window, (255, 255, 255), self.cursor.astype(int), 6)
         pygame.display.flip()
@@ -423,35 +468,35 @@ class osuAimEnv(gym.Env):
             for obj in hit_objects
         ]
 
-    def _reset_object_state(self):
-        self.head_hit = False
-        self.tracked_ms = 0.0
-        self.held_ms = 0.0
-        self.on_path_ms = 0.0
-        self.held_on_path_ms = 0.0
-        self.head_window_presses = 0
-        self.rotation = 0.0
-
-    def _slider_diagnostics(self, obj):
-        return dict(start_ms=obj.time, duration_ms=obj.duration, head_hit=bool(self.head_hit),
-                    head_window_presses=self.head_window_presses, held_ms=self.held_ms,
-                    on_path_ms=self.on_path_ms, held_on_path_ms=self.held_on_path_ms,
-                    tracked_ms=self.tracked_ms)
+    def _select_target(self):
+        if not self._active and self._next_index < len(self.hit_objects):
+            self._active[self._next_index] = ObjectState()
+            self._next_index += 1
+        if not self._active:
+            self.current_target_i = len(self.hit_objects)
+            self.current_state = ObjectState()
+            return
+        # Keep a single focus for existing checkpoints. Show a due, unpressed
+        # head during a hold, then return to the hold once the head is judged.
+        focus = next(iter(self._active))
+        for index, state in self._active.items():
+            obj = self.hit_objects[index]
+            if obj.kind != "spinner" and not state.head_hit and 0 <= self.current_time - obj.time <= self.hit_window_50:
+                focus = index
+                break
+        self.current_target_i = focus
+        self.current_state = self._active[focus]
 
     def _progress(self, obj):
         return float(np.clip((self.current_time - obj.time) / obj.duration, 0, 1)) if obj.duration else 0.0
 
-    def _validate_lifetimes(self):
+    def _validate_paths(self):
         for index, obj in enumerate(self.hit_objects, 1):
             if obj.path is not None:
                 points = np.asarray(obj.path.points)
                 nearest = np.clip(points, [0, 0], [self.width, self.height])
                 if np.any(np.linalg.norm(points - nearest, axis=1) > self.hit_radius):
                     raise ValueError(f"Hit object {index}: slider path is outside cursor reach")
-        for previous, current in zip(self.hit_objects, self.hit_objects[1:]):
-            deadline = previous.end_time + (self.hit_window_50 if previous.kind == "circle" else 0)
-            if current.time <= deadline:
-                raise ValueError("Overlapping object lifetimes are unsupported in mixed mode")
 
     def _practice_object(self):
         x, y = self.np_random.uniform([80, 80], [432, 304])
@@ -520,27 +565,31 @@ class osuAimEnv(gym.Env):
             time = obj.end_time + self.target_interval
         return objects
 
-    def _process_object(self, obj, pressed, inside, timing, old_cursor, old_held, old_time):
+    def _process_object(self, obj, state, pressed, old_cursor, old_held, old_time):
+        timing = self._judge_timing(self.current_time - obj.time)
         if obj.kind == "circle":
-            valid = pressed and inside and timing is not None
+            valid = (pressed and timing is not None
+                     and np.hypot(self.cursor[0] - obj.x, self.cursor[1] - obj.y) <= self.hit_radius)
             return (timing if valid else 0 if self.current_time - obj.time > self.hit_window_50 else None), valid
         overlap = max(0.0, min(self.current_time, obj.end_time) - max(old_time, obj.time))
         if obj.kind == "slider":
             head_distance = np.hypot(self.cursor[0] - obj.x, self.cursor[1] - obj.y)
-            valid = pressed and not self.head_hit and head_distance <= self.hit_radius and timing is not None and self.current_time <= obj.end_time
-            self.head_hit = self.head_hit or valid
+            valid = pressed and not state.head_hit and head_distance <= self.hit_radius and timing is not None and self.current_time <= obj.end_time
+            state.head_hit = state.head_hit or bool(valid)
             if pressed and timing is not None and self.current_time <= obj.end_time:
-                self.head_window_presses += 1
+                state.head_window_presses += 1
+            target_x, target_y = obj.position_at(self.current_time)
+            inside = np.hypot(self.cursor[0] - target_x, self.cursor[1] - target_y) <= self.hit_radius
             if self.button_held:
-                self.held_ms += overlap
+                state.held_ms += overlap
             if inside:
-                self.on_path_ms += overlap
+                state.on_path_ms += overlap
                 if self.button_held:
-                    self.held_on_path_ms += overlap
-            if self.head_hit and self.button_held and inside:
-                self.tracked_ms += overlap
+                    state.held_on_path_ms += overlap
+            if state.head_hit and self.button_held and inside:
+                state.tracked_ms += overlap
             if self.current_time >= obj.end_time:
-                return (300 if self.head_hit and self.tracked_ms / obj.duration >= 0.9 - 1e-9 else 0), valid
+                return (300 if state.head_hit and state.tracked_ms / obj.duration >= 0.9 - 1e-9 else 0), valid
             return None, valid
         # Spinner: signed shortest angular deltas. Reversals cancel, avoiding
         # oscillation farming. Both samples must be outside the 30-pixel deadzone.
@@ -553,11 +602,11 @@ class osuAimEnv(gym.Env):
         if overlap and old_held and self.button_held and closest_radius >= 30:
             delta = np.arctan2(after[1], after[0]) - np.arctan2(before[1], before[0])
             delta = (delta + np.pi) % (2 * np.pi) - np.pi
-            self.rotation += delta * overlap / self.dt
+            state.rotation += delta * overlap / self.dt
         valid = pressed and obj.time <= self.current_time <= obj.end_time
         if self.current_time >= obj.end_time:
             required = obj.duration / 1000.0 * 2 * np.pi  # one turn/second
-            return (300 if abs(self.rotation) >= required - 1e-6 else 0), valid
+            return (300 if abs(state.rotation) >= required - 1e-6 else 0), valid
         return None, valid
 
     def _judge_timing(self, timing_error):

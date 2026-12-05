@@ -9,7 +9,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
 
 from evaluate import evaluate
-from configPaths import portable_config, resolve_config_paths
+from configPaths import portable_config, resolve_beatmap_path, resolve_config_paths
 from osuEnv import osuAimEnv
 from wrappers import NormalizeObservation, NearbyStart, SliderPracticeReward
 
@@ -25,7 +25,7 @@ def main():
     parser.add_argument("--demo-episodes", type=int, default=0,
                         help="Warm up the resumed actor with scripted slider examples before PPO")
     parser.add_argument("--mode", choices=["circles", "mixed"])
-    parser.add_argument("--beatmap", type=Path)
+    parser.add_argument("--beatmap", type=resolve_beatmap_path, help="Path to an .osu file or a filename in beatmaps/")
     parser.add_argument("--num-targets", type=int)
     parser.add_argument("--sim-hz", type=float)
     parser.add_argument("--timesteps", type=int, default=100000)

@@ -1,14 +1,12 @@
-from pathlib import Path
-
 import numpy as np
 import pytest
 
 from beatmapParser import HitObject, load_hit_circles
+from configPaths import DEFAULT_BEATMAP
 from osuEnv import osuAimEnv
 
 
-ROOT = Path(__file__).parent
-BEATMAP = ROOT / "FUNKIST - Snow fairy (TV Size) (Yumerios) [Easy].osu"
+BEATMAP = DEFAULT_BEATMAP
 
 
 def test_synthetic_reset_uses_hit_objects_only():

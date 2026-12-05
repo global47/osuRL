@@ -1,10 +1,21 @@
-# Saved runs use portable paths. Command-line paths are relative to the working directory.
 import os
 from pathlib import Path
 
 
 PATH_FIELDS = ("beatmap", "output", "resume")
 CONFIG_DIRECTORY = "config_directory"
+BEATMAP_DIR = Path(__file__).resolve().parent / "beatmaps"
+DEFAULT_BEATMAP = BEATMAP_DIR / "FUNKIST - Snow fairy (TV Size) (Yumerios) [Easy].osu"
+
+
+def resolve_beatmap_path(path):
+    path = Path(path).expanduser()
+    # Also recognize bare filenames and saved references to the former project-root maps.
+    if not path.exists() and (path.parent == Path(".") or path.parent.resolve() == BEATMAP_DIR.parent):
+        moved = BEATMAP_DIR / path.name
+        if moved.is_file():
+            return moved
+    return path.resolve()
 
 
 def relative_path(path, directory):
@@ -21,11 +32,13 @@ def resolve_config_paths(config, config_path):
     base = config.get("path_base")
     if base not in (None, CONFIG_DIRECTORY):
         raise ValueError(f"Unsupported configuration path_base: {base!r}")
-    directory = Path(config_path).resolve().parent if base else Path.cwd()
     resolved = dict(config)
     for key in PATH_FIELDS:
         if resolved.get(key) is not None:
-            resolved[key] = str((directory / Path(resolved[key]).expanduser()).resolve())
+            path = Path(resolved[key]).expanduser()
+            if base == CONFIG_DIRECTORY:
+                path = Path(config_path).resolve().parent / path
+            resolved[key] = str(resolve_beatmap_path(path) if key == "beatmap" else path.resolve())
     return resolved
 
 

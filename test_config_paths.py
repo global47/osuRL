@@ -3,7 +3,29 @@ from pathlib import Path
 
 import pytest
 
-from configPaths import portable_config, relative_path, resolve_config_paths
+import configPaths
+from configPaths import portable_config, relative_path, resolve_beatmap_path, resolve_config_paths
+
+
+def test_moved_beatmap_resolves_by_filename_and_from_old_config(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    maps = project / "beatmaps"
+    maps.mkdir(parents=True)
+    song = maps / "song with spaces.osu"
+    song.touch()
+    monkeypatch.setattr(configPaths, "BEATMAP_DIR", maps)
+    monkeypatch.chdir(tmp_path)
+
+    assert resolve_beatmap_path(song.name) == song
+    config_path = project / "runs" / "model" / "config.json"
+    old = {"path_base": "config_directory", "beatmap": "../../song with spaces.osu"}
+    assert resolve_config_paths(old, config_path)["beatmap"] == str(song)
+
+    local = tmp_path / song.name
+    local.touch()
+    assert resolve_beatmap_path(song.name) == local
+    missing = Path("another folder") / song.name
+    assert resolve_beatmap_path(missing) == tmp_path / missing
 
 
 def test_saved_run_survives_relocation_and_unrelated_working_directory(tmp_path, monkeypatch):

@@ -9,7 +9,7 @@ from beatmapParser import HitObject, load_hit_objects
 from evaluate import evaluate
 from osuEnv import osuAimEnv
 from policies import scripted_action
-from wrappers import NormalizeObservation
+from wrappers import NormalizeObservation, SliderPracticeReward
 
 FIXTURE = Path(__file__).parent / "fixtures/mixed.osu"
 
@@ -143,11 +143,75 @@ def test_unsupported_or_malformed_maps_fail_clearly(tmp_path, old, new, message)
         load_hit_objects(path)
 
 
-def test_overlap_is_rejected(tmp_path):
+def test_circle_inside_spinner_is_scored_at_its_own_time(tmp_path):
     path = tmp_path / "overlap.osu"
     path.write_text(FIXTURE.read_text().replace("350,250,7000", "350,250,5000"))
-    with pytest.raises(ValueError, match="Overlapping"):
-        osuAimEnv(object_mode="mixed", beatmap_path=path).reset()
+    env = osuAimEnv(object_mode="mixed", beatmap_path=path, sim_hz=100)
+    env.reset(seed=0)
+    env.cursor[:] = [350, 250]
+    events = []
+    while True:
+        press = env.current_time + env.dt == 5000
+        _, _, done, _, info = env.step(np.array([0, 0, press], dtype=np.float32))
+        events.extend((e["index"], e["judgement"]) for e in info["judgements"])
+        if done:
+            break
+    assert events == [(0, 0), (1, 0), (3, 300), (2, 0)]
+    assert info["bad_clicks"] == 0
+
+
+def test_overlapping_circles_require_separate_presses(tmp_path):
+    path = tmp_path / "stream.osu"
+    path.write_text(FIXTURE.read_text().split("[HitObjects]")[0] +
+                    "[HitObjects]\n100,100,1000,1,0\n100,100,1050,1,0\n")
+    env = osuAimEnv(object_mode="mixed", beatmap_path=path, sim_hz=100)
+    env.reset(seed=0)
+    env.cursor[:] = 100
+    for t in range(10, 1080, 10):
+        _, _, done, _, info = env.step(np.array([0, 0, t in (1050, 1070)], dtype=np.float32))
+        if t == 1050:
+            assert [(e["index"], e["judgement"]) for e in info["judgements"]] == [(0, 100)]
+    assert done and info["hits"] == 2 and info["bad_clicks"] == 0
+
+
+@pytest.mark.parametrize("second_press", [True, False])
+def test_nested_sliders_keep_independent_heads_tracking_and_rewards(second_press):
+    env = SliderPracticeReward(osuAimEnv(object_mode="mixed", num_targets=1, sim_hz=100))
+    env.reset(seed=0)
+    base = env.unwrapped
+    base.hit_objects = [HitObject(100, 100, 100, 2, 400, (104, 100)),
+                        HitObject(100, 100, 200, 2, 200, (104, 100))]
+    base.cursor[:] = 100
+    events = []
+    total_reward = 0
+    for t in range(10, 510, 10):
+        held = t >= 100 and not (second_press and t == 190)
+        _, reward, done, _, info = env.step(np.array([0, 0, held], dtype=np.float32))
+        events.extend(info["judgements"])
+        total_reward += reward
+    inner, outer = events
+    assert done and info["bad_clicks"] == 0
+    assert (inner["index"], inner["head_hit"], inner["tracked_ms"]) == (1, second_press, 200 if second_press else 0)
+    assert (outer["index"], outer["judgement"], outer["tracked_ms"]) == (0, 300, 390 if second_press else 400)
+    assert inner["judgement"] == (300 if second_press else 0)
+    assert total_reward == pytest.approx(7.95 if second_press else 3.0)
+
+
+@pytest.mark.parametrize("press_time", [1050, 1150])
+def test_later_circle_can_receive_a_press_when_earlier_circle_cannot(press_time):
+    env = osuAimEnv(object_mode="mixed", num_targets=1, sim_hz=100)
+    env.reset(seed=0)
+    env.hit_objects = [HitObject(100, 100, 1000, 1), HitObject(300, 100, 1050, 1)]
+    env.cursor[:] = [300, 100]
+    events = []
+    while True:
+        press = env.current_time + env.dt == press_time
+        _, _, done, _, info = env.step(np.array([0, 0, press], dtype=np.float32))
+        events.extend(info["judgements"])
+        if done:
+            break
+    assert sorted((e["index"], e["judgement"]) for e in events) == [(0, 0), (1, 300 if press_time == 1050 else 50)]
+    assert info["bad_clicks"] == 0
 
 
 def test_time_shift_preserves_duration_endpoint_and_spans():

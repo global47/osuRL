@@ -5,6 +5,12 @@ button presses in an osu!-style simulation. Built with Python, Gymnasium, and
 Stable-Baselines3, it supports circles, sliders, and spinners using generated
 scenarios or imported `.osu` beatmaps.
 
+Mixed mode supports overlapping objects at their original times. Each fresh
+press goes to the earliest eligible circle or slider head under the cursor.
+Active sliders and spinners keep tracking the same cursor and held button
+until their own end times. The model sees one target at a time. During visual
+playback, the filled target is the model's focus and outlines show the others.
+
 ## Setup
 
 The pinned dependencies require **Python 3.12 or newer**. This project has
@@ -33,10 +39,14 @@ python testEnv.py --synthetic --mixed --headless
 
 ## Training
 
+Keep downloaded `.osu` files in `beatmaps/`. The training, evaluation, parser,
+and demo commands accept either a path or a quoted filename. For a filename,
+they check the current directory first, then the project's `beatmaps/` folder.
+
 With the virtual environment active, train a new PPO model on a beatmap:
 
 ```sh
-python train.py --mode mixed --beatmap "Bladee - Hero of my story 3style3 (Vanchanical) [Normal].osu" --timesteps 1000000 --n-steps 2048 --batch-size 64 --output runs/any_name
+python train.py --mode mixed --beatmap "beatmaps/Bladee - Hero of my story 3style3 (Vanchanical) [Normal].osu" --timesteps 1000000 --n-steps 2048 --batch-size 64 --output runs/any_name
 ```
 
 Use a new output directory for each run. Training saves the model when it
@@ -113,14 +123,14 @@ python evaluate_model.py --model runs/any_name/model.zip --episodes 20 --seed 20
 Test transfer to a different map with `--beatmap`:
 
 ```sh
-python evaluate_model.py --model runs/any_name/model.zip --beatmap "FUNKIST - Snow fairy (TV Size) (Yumerios) [Easy].osu" --episodes 20 --seed 20000 --output runs/any_name/funkist_test.json
+python evaluate_model.py --model runs/any_name/model.zip --beatmap "beatmaps/FUNKIST - Snow fairy (TV Size) (Yumerios) [Easy].osu" --episodes 20 --seed 20000 --output runs/any_name/funkist_test.json
 ```
 
 To measure where a trained model misses sliders, use `--slider-diagnostics`.
 For example, evaluate the pilot on the Bladee map with:
 
 ```sh
-python evaluate_model.py --model runs/bladee_slider_demo_v1/model.zip --beatmap "Bladee - Hero of my story 3style3 (Vanchanical) [Normal].osu" --episodes 1 --seed 20000 --slider-diagnostics --output runs/bladee_slider_demo_v1/diagnostics.json
+python evaluate_model.py --model runs/bladee_slider_demo_v1/model.zip --beatmap "beatmaps/Bladee - Hero of my story 3style3 (Vanchanical) [Normal].osu" --episodes 1 --seed 20000 --slider-diagnostics --output runs/bladee_slider_demo_v1/diagnostics.json
 ```
 
 The JSON includes each slider's head result, presses during the head window, and
@@ -158,6 +168,6 @@ To download new beatmaps:
 1. Go to any beatmap hosting website. ([osu! offical](https://osu.ppy.sh/beatmapsets) (Account necessary) or [BeatConnect](https://beatconnect.io/) (no login needed))
 2. Choose a song and download. (Only osu! Standard is supported)
 3. Extract `.osz` archive.
-4. Locate `.osu` files. (there will likely be many)
-5. Pick one and use instructions above.
+4. Copy the `.osu` files for the difficulties you want into `beatmaps/`.
+5. Pass the selected file to `--beatmap` when training or evaluating.
 

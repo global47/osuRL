@@ -8,7 +8,7 @@ import numpy as np
 from osuEnv import osuAimEnv
 from policies import scripted_action
 from wrappers import NormalizeObservation
-from configPaths import relative_path, resolve_config_paths
+from configPaths import relative_path, resolve_beatmap_path, resolve_config_paths
 
 
 class EvaluationCancelled(Exception):
@@ -77,7 +77,7 @@ def main(require_model=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=require_model)
     parser.add_argument("--mode", choices=["circles", "mixed"])
-    parser.add_argument("--beatmap", type=Path)
+    parser.add_argument("--beatmap", type=resolve_beatmap_path, help="Path to an .osu file or a filename in beatmaps/")
     parser.add_argument("--practice-profile", choices=["straight", "paths"],
                         help="Evaluate on generated slider practice instead of the configured scenario")
     parser.add_argument("--num-targets", type=int)
