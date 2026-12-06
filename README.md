@@ -8,8 +8,10 @@ scenarios or imported `.osu` beatmaps.
 Mixed mode supports overlapping objects at their original times. Each fresh
 press goes to the earliest eligible circle or slider head under the cursor.
 Active sliders and spinners keep tracking the same cursor and held button
-until their own end times. The model sees one target at a time. During visual
-playback, the filled target is the model's focus and outlines show the others.
+until their own end times. The model sees one target at a time. During playback,
+upcoming circles and slider heads fade in at the map's Approach Rate. Their
+outer rings shrink to the hit circle on the beat. Combo numbers show the order,
+and a bright rim marks the model's current target.
 
 ## Setup
 
@@ -106,7 +108,7 @@ steps. The saved evaluation covers 100 independently generated sequences.
 To watch a trained model play, add `--render` and use one episode:
 
 ```sh
-python evaluate_model.py --model runs/my_bladee_run/model.zip --episodes 1 --render
+python evaluate_model.py --model runs/bladee_path_tracking_v1/model.zip --beatmap "beatmaps/UNDEAD CORPORATION - Everything will freeze (Ekoro) [Extra].osu" --episodes 1 --render
 ```
 
 A Pygame window shows the cursor and targets. Close the window or press Ctrl+C

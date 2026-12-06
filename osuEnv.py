@@ -7,6 +7,7 @@ import numpy as np
 import pygame
 
 from beatmapParser import HitObject, load_hit_circles, load_hit_objects, load_difficulty, BeatmapDifficulty
+from playfieldRenderer import PLAYFIELD_MARGIN, PlayfieldRenderer
 from sliderPath import SliderPath
 
 
@@ -105,6 +106,7 @@ class osuAimEnv(gym.Env):
         self.render_mode = render_mode
         self.window = None
         self.clock = None
+        self._renderer = None
 
         self.current_time = 0.0
 
@@ -163,6 +165,7 @@ class osuAimEnv(gym.Env):
 
     def reset(self, *, seed: int | None = None, options: dict | None = None):
         super().reset(seed=seed)
+        self._renderer = None
         self.current_target_i = 0
         self.curr_step = 0
         self.current_time = 0.0
@@ -382,7 +385,8 @@ class osuAimEnv(gym.Env):
             return
         if self.window is None:
             pygame.init()
-            self.window = pygame.display.set_mode((self.width, self.height))
+            self.window = pygame.display.set_mode((self.width + 2 * PLAYFIELD_MARGIN,
+                                                   self.height + 2 * PLAYFIELD_MARGIN))
             pygame.display.set_caption("osu! RL env")
             self.clock = pygame.time.Clock()
         current_object = self.current_object
@@ -397,22 +401,10 @@ class osuAimEnv(gym.Env):
             if event.type == pygame.QUIT:
                 self.close()
                 return
-        # background
-        self.window.fill((20, 20, 20))
-        # Draw the observed target last so it remains visible over other active objects.
-        for index in sorted(self._active, key=lambda i: i == self.current_target_i):
-            obj = self.hit_objects[index]
-            focused = index == self.current_target_i
-            target_pos = tuple(int(v) for v in obj.position_at(self.current_time))
-            if obj.kind == "slider":
-                pygame.draw.lines(self.window, (70, 90, 120), False,
-                                  obj.path.points, 8)
-            elif obj.kind == "spinner":
-                pygame.draw.circle(self.window, (70, 90, 120), target_pos, 80, 3)
-            color = (200, 100, 150) if focused else (135, 150, 175)
-            pygame.draw.circle(self.window, color, target_pos, self.hit_radius, 0 if focused else 2)
-        # draw cursor
-        pygame.draw.circle(self.window, (255, 255, 255), self.cursor.astype(int), 6)
+        if self._renderer is None:
+            self._renderer = PlayfieldRenderer(self.hit_objects, self.hit_radius, self.difficulty.ar)
+        self._renderer.draw(self.window, self.current_time, self._active, self._next_index,
+                            self.current_target_i, self.cursor)
         pygame.display.flip()
         self.clock.tick(self.sim_hz)
 
@@ -421,6 +413,7 @@ class osuAimEnv(gym.Env):
             pygame.quit()
             self.window = None
             self.clock = None
+            self._renderer = None
 
     def _generate_targets(self):
         if self.synth_num_targets == 0:
